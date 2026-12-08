@@ -6,9 +6,10 @@ An **independent Tatem-inspired prototype** running strictly locally on Node.js 
 
 ## 1. One-Time Setup Before Recording
 
-1. **Build the local production bundle** (from the repo root):
+Run all commands below from the repository root. If you are starting from a fresh checkout, install dependencies first as shown in [README.md](../README.md#quickstart-node-22--local-sqlite).
+
+1. **Build the local production bundle:**
    ```bash
-   cd /Users/gautammanch/Downloads/tatem-workspace-workbench
    npm run build
    ```
 2. **Create a clean disposable recording database & start the production server:**
