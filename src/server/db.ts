@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -1827,16 +1828,25 @@ export class WorkbenchStore {
   // WORKFLOW 3: INBOX RULES WITH REVIEWED PLAN HASH & REVISION-AWARE UNDO
   // =========================================================================
 
-  previewInboxRule(plainEnglish: string, customAst?: CompiledRuleAst): RulePreviewResult {
-    const ast = customAst ?? compilePlainEnglishRule(plainEnglish);
-    const threads = this.getAllThreadsForOperator("maya");
+  private checkedRule(text: string, supplied?: CompiledRuleAst): CompiledRuleAst {
+    const compiled = compilePlainEnglishRule(text);
+    if (supplied && !isDeepStrictEqual(supplied, compiled)) {
+      throw new HttpError(409, "STALE_RULE_PREVIEW", "The instruction changed. Preview the rule again.");
+    }
+    return compiled;
+  }
+
+  previewInboxRule(plainEnglish: string, customAst?: CompiledRuleAst, actor: OperatorId = "maya"): RulePreviewResult {
+    const ast = this.checkedRule(plainEnglish, customAst);
+    const threads = this.getAllThreadsForOperator(actor);
     return evaluateRulePreview(threads, ast);
   }
 
   applyInboxRule(
     plainEnglish: string,
     expectedPlanHash?: string,
-    customAst?: CompiledRuleAst
+    customAst?: CompiledRuleAst,
+    actor: OperatorId = "maya"
   ): {
     rule: SavedInboxRule;
     preview: RulePreviewResult;
@@ -1850,8 +1860,8 @@ export class WorkbenchStore {
     }
 
     return this.withTx(() => {
-      const ast = customAst ?? compilePlainEnglishRule(plainEnglish);
-      const threads = this.getAllThreadsForOperator("maya");
+      const ast = this.checkedRule(plainEnglish, customAst);
+      const threads = this.getAllThreadsForOperator(actor);
       const preview = evaluateRulePreview(threads, ast);
 
       // Bug 3 fix: Verify Apply strictly matches the reviewed rule AND current mailbox state!
@@ -1921,7 +1931,7 @@ export class WorkbenchStore {
     });
   }
 
-  undoLastInboxRule(): RuleUndoResult {
+  undoLastInboxRule(actor: OperatorId = "maya"): RuleUndoResult {
     return this.withTx(() => {
       const row = this.db
         .prepare("SELECT * FROM inbox_rules WHERE undone_at IS NULL ORDER BY revision DESC LIMIT 1")
@@ -1940,6 +1950,10 @@ export class WorkbenchStore {
       }
 
       const moves = JSON.parse(row.moves_json as string) as RecordedRuleMove[];
+      const visible = new Set(this.getAllThreadsForOperator(actor).map(thread => thread.threadId));
+      if (moves.some(move => !visible.has(move.threadId))) {
+        throw new HttpError(403, "RULE_ACCESS_REQUIRED", "Undo requires access to all affected conversations.");
+      }
       const restoredThreadIds: string[] = [];
       const skippedThreadIds: string[] = [];
 
@@ -2029,9 +2043,11 @@ export class WorkbenchStore {
     const threads = this.getAllThreadsForOperator(actorId);
     const outbox = this.hydrateOutbox();
     const providerSentLog = this.getProviderSentLog();
-    const savedRules = this.getSavedRules();
+    const rules = this.getSavedRules();
+    const visible = new Set(threads.map(thread => thread.threadId));
+    const savedRules = rules.filter(rule => rule.moves.every(move => visible.has(move.threadId)));
     const activeRules = savedRules.filter((r) => r.undoneAt === null);
-    const latestActive = activeRules[0] ?? null;
+    const latestActive = rules.find(r => !r.undoneAt);
 
     return {
       workspaceId: this.workspaceId,
@@ -2044,7 +2060,7 @@ export class WorkbenchStore {
       outbox,
       providerSentLog,
       savedRules,
-      canUndoRule: Boolean(latestActive && !latestActive.legacyUnsafeUndo),
+      canUndoRule: Boolean(latestActive && savedRules.includes(latestActive) && !latestActive.legacyUnsafeUndo),
       stats: {
         importantCount: threads.filter((t) => t.split === "important").length,
         teamCount: threads.filter((t) => t.split === "team").length,

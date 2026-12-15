@@ -1,12 +1,7 @@
+import "./outbox.css";
 import React, { useEffect, useState } from "react";
 import type { OperatorId, OutboxItem, WorkspaceStateResponse } from "../../shared/types.js";
-import {
-  ApiError,
-  dispatchOutboxApi,
-  editOutboxApi,
-  reconcileOutboxApi,
-  retryOutboxApi
-} from "../api.js";
+import { ApiError, dispatchOutboxApi, editOutboxApi, reconcileOutboxApi, retryOutboxApi } from "../api.js";
 
 interface Props {
   state: WorkspaceStateResponse;
@@ -45,24 +40,17 @@ function statusLabel(status: OutboxItem["status"]): string {
   }
 }
 
-export const OutboxView: React.FC<Props> = ({
-  state,
-  activeOperator,
-  onStateChange,
-  onBanner
-}) => {
+export const OutboxView: React.FC<Props> = ({ state, activeOperator, onStateChange, onBanner }) => {
   const [selectedId, setSelectedId] = useState<string>(state.outbox[0]?.outboxId ?? "out_wdr_4092");
-  const selected =
-    state.outbox.find((o) => o.outboxId === selectedId) ?? state.outbox[0] ?? null;
+  const selected = state.outbox.find((o) => o.outboxId === selectedId) ?? state.outbox[0] ?? null;
 
   const [device2Text, setDevice2Text] = useState("");
-  const [staleMacVersion, setStaleMacVersion] = useState<number>(1);
+  const staleMacVersion = 1;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (selected) {
       setDevice2Text(selected.body);
-      setStaleMacVersion(1);
     }
   }, [selected?.outboxId]);
 
@@ -72,13 +60,14 @@ export const OutboxView: React.FC<Props> = ({
 
   const deliveryUnresolved = Boolean(
     selected &&
-      (selected.status === "CHECKING_DELIVERY" ||
-        selected.status === "NEEDS_REVIEW" ||
-        selected.status === "SENDING" ||
-        selected.inFlightVersion !== null)
+    (selected.status === "CHECKING_DELIVERY" ||
+      selected.status === "NEEDS_REVIEW" ||
+      selected.status === "SENDING" ||
+      selected.inFlightVersion !== null)
   );
 
   const runAction = async (fn: () => Promise<void>) => {
+    onBanner(null);
     setBusy(true);
     try {
       await fn();
@@ -93,424 +82,334 @@ export const OutboxView: React.FC<Props> = ({
     }
   };
 
+  if (!selected) return <div className="panel">No scheduled messages.</div>;
+
+  const sent = selected.status === "SENT";
+  const review = selected.status === "NEEDS_REVIEW";
+  const copies = deliveredForSelected.length;
+  const dropped = selected.attempts.some((a) => a.outcome === "DROPPED_PRE_ACK");
+  const timeout = selected.attempts.some((a) => a.outcome === "TIMED_OUT_UNCERTAIN");
+  const recovered = selected.events.some((e) => e.eventType === "RECONCILED_SENT_EXACTLY_ONCE");
+  const editable = !busy && selected.status === "SCHEDULED";
+  const stages = [
+    { label: "Scheduled", done: true },
+    {
+      label: copies ? "Provider accepted" : timeout ? "Request timed out" : "Provider accepts",
+      done: !!copies,
+      warning: timeout && !copies
+    },
+    {
+      label: dropped ? "Reply lost" : timeout ? "No confirmation" : sent ? "Reply received" : "Confirmation",
+      done: sent && !dropped && !timeout,
+      warning: dropped || timeout
+    },
+    {
+      label: recovered
+        ? "Matched after restart"
+        : sent
+          ? "Sent"
+          : review
+            ? "Needs review"
+            : "Verify delivery",
+      done: sent,
+      warning: review
+    }
+  ];
+  const description = sent
+    ? recovered
+      ? "The original message ID matched the provider’s Sent folder. No resend was needed."
+      : "The provider confirmed the saved draft."
+    : review
+      ? "Delivery is uncertain. Check again or confirm a retry with the same key."
+      : deliveryUnresolved
+        ? "Confirmation never arrived. Editing and automatic retries are paused until the provider’s records are checked."
+        : "Try losing the connection just after the provider accepts this message.";
+  const send = (mode: Parameters<typeof dispatchOutboxApi>[2]) =>
+    runAction(async () => {
+      const res = await dispatchOutboxApi(
+        activeOperator,
+        selected.outboxId,
+        mode,
+        selected.lastEditedDevice,
+        selected.draftVersion
+      );
+      onStateChange(res.state);
+    });
+  const reconcile = (online: boolean) =>
+    runAction(async () => {
+      const res = await reconcileOutboxApi(activeOperator, selected.outboxId, online);
+      onStateChange(res.state);
+    });
+
   return (
-    <>
+    <section className="out-view">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Reliable Outbox · Durable Send Later</h1>
+          <h1 className="view-title">Reliable outbox</h1>
           <p className="view-sub">
-            Binds every send attempt to an immutable draft version and payload, locks in-place edits
-            while delivery is unresolved, and reconciles only the version confirmed in provider Sent
-            history.
+            Simulate a connection failure and check whether a scheduled email went through.
           </p>
         </div>
+        <span className="pill">Local mail simulator</span>
       </div>
-
-      <div className="two-col">
-        {/* Left: Durable Outbox Queue + Provider Sent History */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <section className="panel" aria-label="Durable outbox queue">
-            <div className="section-label">Local SQLite Outbox Queue ({state.outbox.length})</div>
-            <div className="thread-list">
-              {state.outbox.map((item) => (
-                <button
-                  key={item.outboxId}
-                  type="button"
-                  className={`thread-row ${selected?.outboxId === item.outboxId ? "selected" : ""}`}
-                  onClick={() => setSelectedId(item.outboxId)}
-                >
-                  <div className="row-head">
-                    <span className="row-sender">{item.toName}</span>
-                    <span className={statusPillClass(item.status)}>
-                      {item.status === "SENT" && item.deliveredVersion
-                        ? `Sent (v${item.deliveredVersion})`
-                        : statusLabel(item.status)}
-                    </span>
-                  </div>
-                  <div className="row-subject">{item.subject}</div>
-                  <div className="brand-sub mono">
-                    {item.scheduledFor} · draft v{item.draftVersion} · {item.lastEditedDevice}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="panel" aria-label="Mock provider sent history">
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 8,
-                marginBottom: 8
+      <div className="out-grid">
+        <aside className="panel out-queue" aria-label="Scheduled emails">
+          <div className="section-label">Send later · {state.outbox.length}</div>
+          {state.outbox.map((item) => (
+            <button
+              key={item.outboxId}
+              disabled={busy}
+              className="out-item"
+              aria-pressed={item.outboxId === selected.outboxId}
+              onClick={() => {
+                setSelectedId(item.outboxId);
+                onBanner(null);
               }}
             >
-              <span className="section-label" style={{ margin: 0 }}>
-                Mock Provider Sent Ledger
+              <span className="out-row">
+                <strong>{item.toName}</strong>
+                <span className={statusPillClass(item.status)}>{statusLabel(item.status)}</span>
               </span>
-              <span className="pill pill-green">
-                {state.providerSentLog.length} total delivered
-              </span>
+              <span>{item.subject}</span>
+              <small>
+                {item.scheduledFor} · v{item.draftVersion}
+              </small>
+            </button>
+          ))}
+        </aside>
+        <section className="panel out-receipt" aria-label="Delivery status">
+          <div className="out-row">
+            <div>
+              <div className="section-label">To {selected.toName}</div>
+              <h2>{selected.subject}</h2>
             </div>
-
-            {state.providerSentLog.length === 0 ? (
-              <div className="panel-subtle" style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                No messages accepted by the mock mail provider yet. Run a fault drill on the right
-                to verify immutable version delivery.
-              </div>
-            ) : (
-              state.providerSentLog.map((rec) => (
-                <div key={rec.providerMessageId} className="panel-subtle" style={{ marginBottom: 8 }}>
-                  <div className="row-head">
-                    <strong className="mono" style={{ fontSize: 12 }}>
-                      {rec.providerMessageId}
-                    </strong>
-                    <span className="pill pill-green">1 copy · v{rec.draftVersion}</span>
-                  </div>
-                  <div className="brand-sub mono" style={{ marginTop: 4 }}>
-                    {rec.messageId} → {rec.toEmail}
-                  </div>
-                  <div style={{ fontSize: 12.5, marginTop: 4 }}>{rec.subject}</div>
-                </div>
-              ))
-            )}
-          </section>
-        </div>
-
-        {/* Right: Active Outbox Item, 3 Fault Drills & Event Log */}
-        <section className="panel" aria-label="Outbox reconciliation controls">
-          {!selected ? (
-            <div style={{ color: "var(--ink-muted)" }}>Select an outbox item.</div>
-          ) : (
-            <>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  paddingBottom: 14,
-                  borderBottom: "1px solid var(--border-hairline)",
-                  marginBottom: 14
-                }}
-              >
-                <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-                    <span className={statusPillClass(selected.status)}>
-                      {selected.status === "SENT" && selected.deliveredVersion
-                        ? `Sent · v${selected.deliveredVersion} confirmed`
-                        : statusLabel(selected.status)}
-                    </span>
-                    <span className="pill">draft v{selected.draftVersion}</span>
-                    {selected.inFlightVersion !== null && (
-                      <span className="pill pill-amber">
-                        in-flight v{selected.inFlightVersion} (locked)
-                      </span>
-                    )}
-                    <span className="pill">Provider copies: {deliveredForSelected.length}</span>
-                  </div>
-                  <h2 className="view-title" style={{ fontSize: 16 }}>
-                    {selected.subject}
-                  </h2>
-                  <div className="brand-sub mono" style={{ marginTop: 4 }}>
-                    To: {selected.toName} &lt;{selected.toEmail}&gt; · {selected.messageId}
-                  </div>
-                </div>
-              </div>
-
-              {selected.lastError && (
-                <div
-                  className={`banner ${selected.status === "NEEDS_REVIEW" ? "danger" : "amber"}`}
-                  style={{ marginBottom: 14 }}
+          </div>
+          <ol id="out-timeline" data-testid="out-timeline" aria-label="Delivery timeline">
+            {stages.map((stage, i) => (
+              <li key={i} className={stage.warning ? "warning" : stage.done ? "done" : ""}>
+                <span>{stage.warning ? "!" : stage.done ? "✓" : i + 1}</span>
+                {stage.label}
+              </li>
+            ))}
+          </ol>
+          <div
+            className="out-result"
+            data-state={sent ? "sent" : deliveryUnresolved ? "waiting" : "idle"}
+            role="status"
+          >
+            <div>
+              <h3>{recovered ? "Delivery confirmed" : statusLabel(selected.status)}</h3>
+              <p>{description}</p>
+            </div>
+            <div>
+              <b id="out-sent-count" data-testid="out-sent-count">
+                {copies} {copies === 1 ? "copy" : "copies"}
+              </b>
+              <small>In provider Sent</small>
+            </div>
+          </div>
+          <div className="out-row out-commands">
+            {!sent && !deliveryUnresolved ? (
+              <>
+                <button
+                  id="out-drop"
+                  data-testid="out-drop"
+                  className="btn btn-primary"
+                  disabled={!editable}
+                  onClick={() => send("drop_ack_after_accept")}
                 >
-                  <span>{selected.lastError}</span>
-                </div>
-              )}
-
-              {/* 1. Crash & Network Fault Drills */}
-              <div className="panel-subtle" style={{ marginBottom: 14 }}>
-                <div className="section-label">1. Crash &amp; Network Fault Drills</div>
-                <div className="actions-row" style={{ marginTop: 4 }}>
+                  Drop after acceptance
+                </button>
+                <button
+                  id="out-timeout"
+                  data-testid="out-timeout"
+                  className="btn"
+                  disabled={!editable}
+                  onClick={() => send("uncertain_timeout")}
+                >
+                  Simulate timeout
+                </button>
+                <button className="btn" disabled={!editable} onClick={() => send("clean")}>
+                  Send normally
+                </button>
+              </>
+            ) : deliveryUnresolved ? (
+              <>
+                <button
+                  id="out-reconcile"
+                  data-testid="out-reconcile"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => reconcile(true)}
+                >
+                  Restart &amp; reconcile
+                </button>
+                <button className="btn" disabled={busy} onClick={() => reconcile(false)}>
+                  Check while offline
+                </button>
+                {review && (
                   <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={busy || selected.status === "SENT" || deliveryUnresolved}
+                    className="btn"
+                    id="out-retry"
+                    data-testid="out-retry"
+                    disabled={busy}
                     onClick={() =>
-                      runAction(async () => {
-                        const res = await dispatchOutboxApi(
-                          activeOperator,
-                          selected.outboxId,
-                          "drop_ack_after_accept",
-                          selected.lastEditedDevice
-                        );
-                        onStateChange(res.state);
-                        onBanner({
-                          tone: "amber",
-                          text: `Mock provider accepted immutable v${res.item.inFlightVersion}, then connection dropped before ACK. Edits are locked until reconciliation resolves.`
-                        });
-                      })
+                      runAction(async () =>
+                        onStateChange((await retryOutboxApi(activeOperator, selected.outboxId)).state)
+                      )
                     }
                   >
-                    Drop Connection After Provider Accepts
+                    Confirm safe retry
                   </button>
-
-                  <button
-                    type="button"
-                    className="btn btn-amber btn-sm"
-                    disabled={busy || selected.status === "SENT" || deliveryUnresolved}
-                    onClick={() =>
-                      runAction(async () => {
-                        const res = await dispatchOutboxApi(
-                          activeOperator,
-                          selected.outboxId,
-                          "uncertain_timeout",
-                          selected.lastEditedDevice
-                        );
-                        onStateChange(res.state);
-                        onBanner({
-                          tone: "amber",
-                          text: "Provider timed out with unconfirmed delivery. Reconcile to hold safely in Needs review."
-                        });
-                      })
-                    }
-                  >
-                    Simulate Uncertain Timeout
-                  </button>
-
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={busy || selected.status === "SENT" || deliveryUnresolved}
-                    onClick={() =>
-                      runAction(async () => {
-                        const res = await dispatchOutboxApi(
-                          activeOperator,
-                          selected.outboxId,
-                          "clean",
-                          selected.lastEditedDevice
-                        );
-                        onStateChange(res.state);
-                        onBanner({ tone: "green", text: res.message });
-                      })
-                    }
-                  >
-                    Send Cleanly Now
-                  </button>
-                </div>
-
-                {(selected.status === "CHECKING_DELIVERY" ||
-                  selected.status === "NEEDS_REVIEW") && (
-                  <div
-                    className="actions-row"
-                    style={{
-                      marginTop: 12,
-                      paddingTop: 10,
-                      borderTop: "1px solid var(--border-hairline)"
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(async () => {
-                          const res = await reconcileOutboxApi(
-                            activeOperator,
-                            selected.outboxId,
-                            true
-                          );
-                          onStateChange(res.state);
-                          onBanner({
-                            tone: res.item.status === "SENT" ? "green" : "amber",
-                            text: res.message
-                          });
-                        })
-                      }
-                    >
-                      Reconcile Provider Sent History
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(async () => {
-                          const res = await reconcileOutboxApi(
-                            activeOperator,
-                            selected.outboxId,
-                            false
-                          );
-                          onStateChange(res.state);
-                          onBanner({ tone: "amber", text: res.message });
-                        })
-                      }
-                    >
-                      Reconcile While Provider Offline
-                    </button>
-
-                    {selected.status === "NEEDS_REVIEW" && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(async () => {
-                            const res = await retryOutboxApi(activeOperator, selected.outboxId);
-                            onStateChange(res.state);
-                            onBanner({ tone: "green", text: res.message });
-                          })
-                        }
-                      >
-                        Confirm Safe Idempotent Retry
-                      </button>
-                    )}
-                  </div>
                 )}
-              </div>
-
-              {/* 2. Second-Device Edit (locked while delivery is unresolved!) */}
-              <div className="panel-subtle" style={{ marginBottom: 14 }}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                    flexWrap: "wrap",
-                    marginBottom: 6
-                  }}
-                >
-                  <span className="section-label" style={{ margin: 0 }}>
-                    2. Second-Device Edit (iPhone 16 Pro · bumps draftVersion)
-                  </span>
-                  {deliveryUnresolved && (
-                    <span className="pill pill-amber">
-                      Edit locked while v{selected.inFlightVersion ?? selected.draftVersion} delivery resolves
-                    </span>
-                  )}
-                </div>
-
-                <textarea
-                  className="textarea"
-                  value={device2Text}
-                  disabled={selected.status === "SENT"}
-                  onChange={(e) => setDevice2Text(e.target.value)}
-                />
-                <div className="actions-row">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={
-                      busy ||
-                      selected.status === "SENT" ||
-                      deliveryUnresolved ||
-                      !device2Text.trim()
-                    }
-                    onClick={() =>
-                      runAction(async () => {
-                        const res = await editOutboxApi(
-                          activeOperator,
-                          selected.outboxId,
-                          device2Text,
-                          "iPhone 16 Pro (Device 2)",
-                          selected.draftVersion
-                        );
-                        onStateChange(res.state);
-                        onBanner({ tone: "green", text: res.message });
-                      })
-                    }
-                  >
-                    Save Edit from Device 2 (→ v{selected.draftVersion + 1})
-                  </button>
-
-                  {deliveryUnresolved && (
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      disabled={busy || !device2Text.trim()}
-                      onClick={() =>
-                        runAction(async () => {
-                          await editOutboxApi(
-                            activeOperator,
-                            selected.outboxId,
-                            device2Text,
-                            "iPhone 16 Pro (Device 2)",
-                            selected.draftVersion
-                          );
-                        })
-                      }
-                    >
-                      Test Device-2 Edit During Checking Delivery (Expect 409)
-                    </button>
-                  )}
-
-                  {!deliveryUnresolved &&
-                    selected.draftVersion > staleMacVersion &&
-                    selected.status !== "SENT" && (
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(async () => {
-                            await dispatchOutboxApi(
-                              activeOperator,
-                              selected.outboxId,
-                              "clean",
-                              "MacBook Pro (Stale Timer)",
-                              staleMacVersion
-                            );
-                          })
-                        }
-                      >
-                        Test Stale v{staleMacVersion} Send (Expect 409)
-                      </button>
-                    )}
-                </div>
-              </div>
-
-              {/* 3. Immutable Attempts & Durable Event Log */}
-              <details className="disclosure" open>
-                <summary>
-                  <span className="disclosure-label">Outbox Event Log &amp; Immutable Attempts</span>
-                  <span className="brand-sub">
-                    {selected.attempts.length} attempt(s) · {selected.events.length} SQLite events
-                  </span>
-                </summary>
-                <div className="disclosure-body">
-                  <div className="table-scroll">
-                    <table className="compact-table">
-                      <thead>
-                        <tr>
-                          <th>Event</th>
-                          <th>Ver</th>
-                          <th>Device</th>
-                          <th>Detail</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selected.events.map((evt) => (
-                          <tr key={evt.eventId}>
-                            <td>
-                              <span className="pill">{evt.eventType}</span>
-                            </td>
-                            <td className="mono">v{evt.draftVersion}</td>
-                            <td style={{ whiteSpace: "nowrap" }}>{evt.deviceId}</td>
-                            <td>{evt.detail}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </details>
-            </>
-          )}
+              </>
+            ) : (
+              <>
+                <span className="pill pill-green">Sent · v{selected.deliveredVersion}</span>
+                <span>
+                  {selected.attemptCount} {selected.attemptCount === 1 ? "attempt" : "attempts"} · {copies}{" "}
+                  {copies === 1 ? "copy" : "copies"}
+                </span>
+              </>
+            )}
+          </div>
         </section>
       </div>
-    </>
+      <details key={selected.outboxId} className="disclosure">
+        <summary>
+          <span className="disclosure-label">Draft on a second device</span>
+          <small>
+            {deliveryUnresolved ? "Locked during recovery" : selected.lastEditedDevice} · v
+            {selected.draftVersion}
+          </small>
+        </summary>
+        <div className="disclosure-body">
+          <textarea
+            className="textarea"
+            aria-label="Draft on iPhone"
+            value={device2Text}
+            disabled={!editable}
+            onChange={(e) => setDevice2Text(e.target.value)}
+          />
+          <div className="actions-row">
+            <button
+              className="btn"
+              disabled={!editable || !device2Text.trim()}
+              onClick={() =>
+                runAction(async () => {
+                  const res = await editOutboxApi(
+                    activeOperator,
+                    selected.outboxId,
+                    device2Text,
+                    "iPhone 16 Pro (Device 2)",
+                    selected.draftVersion
+                  );
+                  onStateChange(res.state);
+                  onBanner({ tone: "green", text: res.message });
+                })
+              }
+            >
+              Save iPhone edit · v{selected.draftVersion + 1}
+            </button>
+            {deliveryUnresolved && (
+              <button
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  runAction(async () => {
+                    await editOutboxApi(
+                      activeOperator,
+                      selected.outboxId,
+                      device2Text,
+                      "iPhone 16 Pro (Device 2)",
+                      selected.draftVersion
+                    );
+                  })
+                }
+              >
+                Test edit while locked
+              </button>
+            )}
+            {selected.draftVersion > staleMacVersion && editable && (
+              <button
+                className="btn btn-danger"
+                onClick={() =>
+                  runAction(async () => {
+                    await dispatchOutboxApi(
+                      activeOperator,
+                      selected.outboxId,
+                      "clean",
+                      "MacBook Pro (Stale Timer)",
+                      staleMacVersion
+                    );
+                  })
+                }
+              >
+                Test stale Mac send · v{staleMacVersion}
+              </button>
+            )}
+          </div>
+        </div>
+      </details>
+      <details className="disclosure">
+        <summary>
+          <span className="disclosure-label">Delivery evidence</span>
+          <small>
+            {selected.events.length} events · {selected.attemptCount}{" "}
+            {selected.attemptCount === 1 ? "attempt" : "attempts"}
+          </small>
+        </summary>
+        <div className="disclosure-body">
+          <p>
+            Message ID　<code>{selected.messageId}</code>
+          </p>
+          <p>
+            Idempotency key　<code>{selected.idempotencyKey}</code>
+          </p>
+          {selected.lastError && <p>{selected.lastError}</p>}
+          <div className="table-scroll">
+            <table className="compact-table">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Version</th>
+                  <th>Device</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.events.map((e) => (
+                  <tr key={e.eventId}>
+                    <td>{e.eventType}</td>
+                    <td>v{e.draftVersion}</td>
+                    <td>{e.deviceId}</td>
+                    <td>{e.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {selected.attempts.map((a) => (
+            <details key={a.attemptId}>
+              <summary>
+                {a.outcome} · v{a.submittedVersion}
+              </summary>
+              <p>{a.submittedSubject}</p>
+              <p>{a.submittedBody}</p>
+            </details>
+          ))}
+          <h3>Mock provider Sent history · {state.providerSentLog.length}</h3>
+          {state.providerSentLog.map((rec) => (
+            <p key={rec.providerMessageId}>
+              <strong>{rec.toEmail}</strong> · v{rec.draftVersion} · {rec.subject}
+              <br />
+              <code>
+                {rec.providerMessageId} · {rec.messageId}
+              </code>
+            </p>
+          ))}
+        </div>
+      </details>
+    </section>
   );
 };

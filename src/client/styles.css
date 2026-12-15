@@ -291,7 +291,9 @@ summary:focus-visible {
   justify-content: center;
   gap: 6px;
   max-width: 100%;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -892,5 +894,86 @@ details.disclosure[open] .disclosure-label::before {
   .btn {
     white-space: normal;
     text-align: center;
+  }
+}
+
+.app-shell {
+  background: linear-gradient(162deg, #dce8f1, #f2f6f9 53%, #e8f0f2);
+}
+[data-theme="dark"] .app-shell {
+  background: linear-gradient(150deg, #192635, #0d1015);
+}
+.topbar,
+.view-tabs {
+  background: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+}
+.topbar-inner,
+.view-tabs-inner,
+.workspace-body {
+  max-width: 1248px;
+  padding-inline: 24px;
+}
+.brand-name {
+  font:
+    500 24px/1 Inter,
+    sans-serif;
+  letter-spacing: -1.2px;
+}
+.brand-wrap {
+  gap: 7px;
+  color: var(--ink-primary);
+}
+.brand-wrap .brand-sub {
+  border-left: 1px solid var(--border-strong);
+  padding-left: 12px;
+  margin-left: 6px;
+  font-size: 13px;
+}
+.tab-btn {
+  font-size: 14px;
+  padding: 11px 7px;
+}
+.view-title {
+  font:
+    600 27px/1.16 Inter,
+    sans-serif;
+  letter-spacing: -1px;
+}
+.app-shell .panel {
+  box-shadow: 0 4px 18px #24355106;
+}
+.banner {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 840px) {
+  .topbar-inner,
+  .view-tabs-inner,
+  .workspace-body {
+    padding-inline: 14px;
+  }
+  .view-tabs-inner > .brand-sub,
+  .brand-wrap .brand-sub {
+    display: none;
+  }
+  .topbar-controls {
+    gap: 5px;
+  }
+  .tab-group {
+    gap: 8px;
+  }
+  .tab-btn {
+    font-size: 13px;
+    padding: 10px 3px;
+  }
+  .view-title {
+    font-size: 23px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    transition: none !important;
+    animation: none !important;
   }
 }

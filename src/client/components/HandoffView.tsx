@@ -1,10 +1,6 @@
+import "./handoff.css";
 import React, { useEffect, useRef, useState } from "react";
-import type {
-  OperatorId,
-  SplitId,
-  ThreadItem,
-  WorkspaceStateResponse
-} from "../../shared/types.js";
+import type { OperatorId, SplitId, ThreadItem, WorkspaceStateResponse } from "../../shared/types.js";
 import {
   addNote,
   ApiError,
@@ -77,7 +73,6 @@ export const HandoffView: React.FC<Props> = ({
   onSelectSplit,
   onSelectThread,
   onSwitchOperator,
-  onToggleOffline,
   onRecordPendingDraft,
   onAcknowledgeDraft,
   onMarkDraftConflict,
@@ -106,7 +101,7 @@ export const HandoffView: React.FC<Props> = ({
   } | null>(null);
 
   const draftKey = selected ? `${selected.threadId}:${activeOperator}` : "";
-  const localDraft = draftKey ? localDrafts[draftKey] ?? null : null;
+  const localDraft = draftKey ? (localDrafts[draftKey] ?? null) : null;
   const serverDraft = selected?.drafts[activeOperator] ?? null;
   const serverDraftRevision =
     selected?.draftRevisions?.[activeOperator] ?? serverDraft?.draftRevision ?? 0;
@@ -132,8 +127,7 @@ export const HandoffView: React.FC<Props> = ({
     serverDraft?.draftRevision
   ]);
 
-  const isOwnedByOther =
-    Boolean(selected?.share.ownerId) && selected?.share.ownerId !== activeOperator;
+  const isOwnedByOther = Boolean(selected?.share.ownerId) && selected?.share.ownerId !== activeOperator;
   const ownerProfile = selected?.share.ownerId ? state.operators[selected.share.ownerId] : null;
   const devonRevoked = selected?.share.revokedOperators.includes("devon") ?? false;
   const hasSurvivingDraft = Boolean(
@@ -202,7 +196,7 @@ export const HandoffView: React.FC<Props> = ({
         const conflictRev =
           typeof err.details.currentDraftRevision === "number"
             ? err.details.currentDraftRevision
-            : conflictDraft?.draftRevision ?? serverDraftRevision;
+            : (conflictDraft?.draftRevision ?? serverDraftRevision);
         onMarkDraftConflict(selected.threadId, activeOperator, conflictDraft, conflictRev);
         onBanner({
           tone: "amber",
@@ -325,32 +319,26 @@ export const HandoffView: React.FC<Props> = ({
 
     setBusy(true);
     try {
-      const res = await convertDraftToNoteApi(
-        activeOperator,
-        selected.threadId,
-        bodyToConvert,
-        baseRev
-      );
+      const res = await convertDraftToNoteApi(activeOperator, selected.threadId, bodyToConvert, baseRev);
       onClearLocalDraft(selected.threadId, activeOperator);
       setReplyText("");
       onStateChange(res.state);
-      onBanner({
-        tone: "green",
-        text: "Surviving draft converted into an internal handoff note — zero duplicate guest replies."
-      });
+      onBanner(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === "DRAFT_CONFLICT") {
         const conflictDraft = (err.details.serverDraft ?? null) as ConflictServerDraft | null;
         const conflictRev =
           typeof err.details.currentDraftRevision === "number"
             ? err.details.currentDraftRevision
-            : conflictDraft?.draftRevision ?? serverDraftRevision;
+            : (conflictDraft?.draftRevision ?? serverDraftRevision);
         onMarkDraftConflict(selected.threadId, activeOperator, conflictDraft, conflictRev);
         onBanner({
           tone: "amber",
           text: `[409 DRAFT_CONFLICT] ${err.message}`
         });
-        fetchWorkspaceState(activeOperator).then(onStateChange).catch(() => {});
+        fetchWorkspaceState(activeOperator)
+          .then(onStateChange)
+          .catch(() => {});
       } else {
         onBanner({ tone: "danger", text: err instanceof Error ? err.message : "Conversion failed" });
       }
@@ -387,14 +375,16 @@ export const HandoffView: React.FC<Props> = ({
           const conflictRev =
             typeof err.details.currentDraftRevision === "number"
               ? err.details.currentDraftRevision
-              : conflictDraft?.draftRevision ?? serverDraftRevision;
+              : (conflictDraft?.draftRevision ?? serverDraftRevision);
           onMarkDraftConflict(selected.threadId, activeOperator, conflictDraft, conflictRev);
         }
         onBanner({
           tone: "danger",
           text: `[409 ${err.code}] ${err.message}`
         });
-        fetchWorkspaceState(activeOperator).then(onStateChange).catch(() => {});
+        fetchWorkspaceState(activeOperator)
+          .then(onStateChange)
+          .catch(() => {});
       } else {
         onBanner({
           tone: "danger",
@@ -429,31 +419,31 @@ export const HandoffView: React.FC<Props> = ({
       const offlineDraft =
         "Hi Elena — 1:00 PM early check-in is all set! I also verified with Pacific Pool that heating to 84°F starts Friday morning.";
       const current = state.threads.find((t) => t.threadId === targetThread);
-      const devonServerRev =
-        current?.draftRevisions?.devon ?? current?.drafts.devon?.draftRevision ?? 0;
+      const devonServerRev = current?.draftRevisions?.devon ?? current?.drafts.devon?.draftRevision ?? 0;
 
-      // Save Devon's unsynced draft locally in scoped browser storage
-      onRecordPendingDraft(targetThread, "devon", offlineDraft, devonServerRev);
+      if (!current || current.share.revokedOperators.includes("devon")) {
+        onBanner({
+          tone: "amber",
+          text: "Restore Devon’s access to this reservation before simulating a conflict."
+        });
+        return;
+      }
+      if (!localDrafts[`${targetThread}:devon`] && !current.drafts.devon) {
+        onRecordPendingDraft(targetThread, "devon", offlineDraft, devonServerRev);
+      }
 
       if (!current?.share.ownerId) {
         await claimThread("maya", targetThread, current?.share.claimVersion ?? 1, "maya");
       } else if (current.share.ownerId !== "maya") {
         await takeOverThread("maya", targetThread);
       }
-      await addNote(
-        "maya",
-        targetThread,
-        "Claimed while Devon was offline — confirming smart-lock activation at 12:45 PM before replying."
-      );
+      await addNote("maya", targetThread, "I’ll check the smart lock activation time before replying.");
+      if (activeOperator === "devon") onStateChange(await fetchWorkspaceState("devon"));
 
-      if (offlineMode) onToggleOffline(false);
-      onSelectSplit("important");
+      onSelectSplit(current.split);
       onSelectThread(targetThread);
       onSwitchOperator("devon");
-      onBanner({
-        tone: "amber",
-        text: "Devon’s pending offline draft is persisted in browser storage, Maya owns the reply on the server, and Send is blocked until ownership is resolved."
-      });
+      onBanner(null);
     } catch (err) {
       onBanner({ tone: "danger", text: err instanceof Error ? err.message : "Simulation failed" });
     } finally {
@@ -495,15 +485,19 @@ export const HandoffView: React.FC<Props> = ({
     }
   };
 
+  const converted = selected?.notes.filter((n) => n.source === "converted_draft").at(-1);
+  const replies = selected?.messages.filter((m) => m.isOutbound).length ?? 0;
+  const waiting = Boolean(isOwnedByOther && hasSurvivingDraft);
+
   return (
-    <>
+    <div className="handoff">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Shared Handoffs · Split Inbox</h1>
+          <h1 className="view-title">Shared handoffs</h1>
           <p className="view-sub">
-            Share one guest conversation with a teammate, claim reply ownership atomically, sync
-            drafts with per-revision CAS without overwriting newer devices, and enforce attachment
-            ACLs.
+            {waiting
+              ? "Your draft is safe. Only the reply owner can send it."
+              : "One guest conversation, one person in charge of the reply."}
           </p>
         </div>
 
@@ -511,10 +505,11 @@ export const HandoffView: React.FC<Props> = ({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={busy}
+            data-testid="simulate-handoff"
+            disabled={busy || offlineMode || waiting || Boolean(converted)}
             onClick={handleSimulateOfflineConflict}
           >
-            Simulate Offline Claim Conflict
+            Simulate offline conflict
           </button>
         </div>
       </div>
@@ -550,10 +545,18 @@ export const HandoffView: React.FC<Props> = ({
               Keyboard
             </div>
             <div className="brand-sub" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span><span className="kbd">⌘K</span> Command palette</span>
-              <span><span className="kbd">J</span> / <span className="kbd">K</span> Move thread</span>
-              <span><span className="kbd">A</span> Claim reply</span>
-              <span><span className="kbd">M</span> Light / Dark</span>
+              <span>
+                <span className="kbd">⌘K</span> Command palette
+              </span>
+              <span>
+                <span className="kbd">J</span> / <span className="kbd">K</span> Move thread
+              </span>
+              <span>
+                <span className="kbd">A</span> Claim reply
+              </span>
+              <span>
+                <span className="kbd">M</span> Light / Dark
+              </span>
             </div>
           </div>
         </aside>
@@ -571,7 +574,7 @@ export const HandoffView: React.FC<Props> = ({
             <span className="section-label" style={{ margin: 0 }}>
               {activeSplit} ({splitThreads.length})
             </span>
-            <span className="brand-sub">Single Tab stop · ↑/↓</span>
+            <span className="brand-sub">↑ ↓</span>
           </div>
 
           {splitThreads.length === 0 ? (
@@ -604,9 +607,7 @@ export const HandoffView: React.FC<Props> = ({
                       <span className="row-sender">{thread.senderName}</span>
                       {owner ? (
                         <span
-                          className={`pill ${
-                            owner.id === activeOperator ? "pill-green" : "pill-blue"
-                          }`}
+                          className={`pill ${owner.id === activeOperator ? "pill-green" : "pill-blue"}`}
                         >
                           Owner: {owner.name.split(" ")[0]}
                         </span>
@@ -650,22 +651,21 @@ export const HandoffView: React.FC<Props> = ({
                   display: "flex",
                   alignItems: "flex-start",
                   justifyContent: "space-between",
-                  gap: 12,
+                  gap: 9,
                   flexWrap: "wrap",
-                  paddingBottom: 14,
+                  paddingBottom: 10,
                   borderBottom: "1px solid var(--border-hairline)",
-                  marginBottom: 14
+                  marginBottom: 10
                 }}
               >
-                <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                <div style={{ minWidth: 0, flex: "1 1 100%" }}>
+                  <div className="hf-context">
                     {selected.reservationCode && (
                       <span className="pill pill-blue">
                         Reservation #{selected.reservationCode} · {selected.propertyName}
                       </span>
                     )}
-                    <span className="pill">claim v{selected.share.claimVersion}</span>
-                    <span className="pill">split r{selected.splitRevision}</span>
+
                     {selected.share.sharedWith.length > 0 && (
                       <span className="pill">
                         Shared with{" "}
@@ -676,7 +676,7 @@ export const HandoffView: React.FC<Props> = ({
                     )}
                   </div>
                   <h2 className="view-title" style={{ fontSize: 16 }}>
-                    {selected.subject}
+                    {selected.subject.split(" — Reservation #")[0]}
                   </h2>
                 </div>
 
@@ -735,34 +735,86 @@ export const HandoffView: React.FC<Props> = ({
                 </div>
               </div>
 
+              <details className="hf-guest" key={selected.threadId}>
+                <summary>
+                  <span className="hf-avatar" aria-hidden="true">
+                    {selected.senderName
+                      .split(" ")
+                      .map((word) => word[0])
+                      .join("")
+                      .slice(0, 2)}
+                  </span>
+                  <span>
+                    <b>{selected.senderName}</b>
+                    <span>{selected.snippet}</span>
+                  </span>
+                  <span>View thread</span>
+                </summary>
+                {selected.messages.map((msg) => (
+                  <article
+                    key={msg.messageId}
+                    className={`msg-card ${msg.isOutbound ? "outbound" : ""}`}
+                  >
+                    <strong>{msg.senderName}</strong> · {msg.senderEmail} · {formatShortTime(msg.sentAt)}
+                    <p className="msg-body">{msg.body}</p>
+                  </article>
+                ))}
+                {selected.attachments.map((att) => (
+                  <button
+                    key={att.attachmentId}
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => handleProbeAttachment(activeOperator, att.attachmentId, att.filename)}
+                  >
+                    {att.filename} ({att.sizeLabel})
+                  </button>
+                ))}
+                {aclProbe && <p role="status">{aclProbe.detail}</p>}
+              </details>
               {isOwnedByOther && ownerProfile && (
-                <div className="banner amber" role="status" style={{ marginBottom: 14 }}>
-                  <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                    <strong>Send blocked — {ownerProfile.name} owns the next reply.</strong>{" "}
-                    {hasSurvivingDraft
-                      ? "Your offline draft survived intact below. Convert it to an internal note or explicitly take over ownership."
-                      : "Wait for their reply or take over ownership before sending to the guest."}
+                <div className="hf-block" role="status" data-testid="handoff-blocked">
+                  <div>
+                    <strong>{ownerProfile.name.split(" ")[0]} owns the reply</strong>
+                    <div>
+                      {hasSurvivingDraft
+                        ? "Your offline draft is still here."
+                        : "Only the owner can send."}
+                    </div>
                   </div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div className="hf-options">
                     {hasSurvivingDraft && (
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={busy}
+                        className="btn btn-primary"
+                        data-testid="convert-handoff"
+                        disabled={busy || offlineMode}
                         onClick={handleConvertDraftToNote}
                       >
-                        Convert Draft to Internal Note
+                        Convert to internal note
                       </button>
                     )}
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={busy}
+                      disabled={busy || offlineMode}
                       onClick={handleTakeOver}
                     >
-                      Take Over Ownership
+                      Take over
                     </button>
                   </div>
+                </div>
+              )}
+              {converted && !hasSurvivingDraft && (
+                <div className="hf-saved" role="status" data-testid="handoff-saved">
+                  <div>
+                    <strong>Internal note saved</strong>
+                    <span>
+                      {replies} guest {replies === 1 ? "reply" : "replies"}
+                    </span>
+                  </div>
+                  <p>{converted.body}</p>
+                  <small>{converted.authorName} · Visible to the team only</small>
                 </div>
               )}
 
@@ -823,89 +875,7 @@ export const HandoffView: React.FC<Props> = ({
                 </div>
               )}
 
-              {selected.messages.map((msg) => (
-                <article
-                  key={msg.messageId}
-                  className={`msg-card ${msg.isOutbound ? "outbound" : ""}`}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      flexWrap: "wrap",
-                      fontSize: 12
-                    }}
-                  >
-                    <strong>
-                      {msg.senderName}{" "}
-                      <span style={{ fontWeight: 400, color: "var(--ink-muted)" }}>
-                        &lt;{msg.senderEmail}&gt;
-                      </span>
-                    </strong>
-                    <span className="mono" style={{ color: "var(--ink-muted)", fontSize: 11 }}>
-                      {formatShortTime(msg.sentAt)}
-                    </span>
-                  </div>
-                  <p className="msg-body">{msg.body}</p>
-                </article>
-              ))}
-
-              {selected.attachments.length > 0 && (
-                <div className="panel-subtle" style={{ marginBottom: 12 }}>
-                  <div className="section-label">Thread Attachments</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {selected.attachments.map((att) => (
-                      <button
-                        key={att.attachmentId}
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          handleProbeAttachment(activeOperator, att.attachmentId, att.filename)
-                        }
-                      >
-                        <span className="mono">{att.filename}</span>
-                        <span style={{ color: "var(--ink-muted)" }}>({att.sizeLabel})</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginTop: 14, marginBottom: 14 }}>
-                <div className="section-label">
-                  Internal Team Notes ({selected.notes.length} · never sent to guest)
-                </div>
-                {selected.notes.map((n) => (
-                  <div key={n.noteId} className="note-card">
-                    <div className="note-meta">
-                      <span>
-                        {n.authorName}
-                        {n.source === "converted_draft" ? " · Converted from offline draft" : ""}
-                      </span>
-                      <span>{formatShortTime(n.createdAt)}</span>
-                    </div>
-                    <p className="note-body">{n.body}</p>
-                  </div>
-                ))}
-
-                <form onSubmit={handleAddNote} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <input
-                    type="text"
-                    className="text-input"
-                    style={{ flex: "1 1 220px" }}
-                    placeholder={`Add internal note as ${state.operators[activeOperator].name}…`}
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                  />
-                  <button type="submit" className="btn btn-sm" disabled={busy || !noteText.trim()}>
-                    Add Note
-                  </button>
-                </form>
-              </div>
-
-              <div className="panel-subtle">
+              <div className="panel-subtle hf-compose">
                 <div
                   style={{
                     display: "flex",
@@ -917,7 +887,8 @@ export const HandoffView: React.FC<Props> = ({
                   }}
                 >
                   <label htmlFor="guest-reply-box" className="section-label" style={{ margin: 0 }}>
-                    Reply to {selected.senderName} (as {state.operators[activeOperator].name})
+                    {state.operators[activeOperator].name.split(" ")[0]}’s draft · {replies} guest{" "}
+                    {replies === 1 ? "reply" : "replies"}
                   </label>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {localDraft?.syncState === "conflict" ? (
@@ -948,9 +919,7 @@ export const HandoffView: React.FC<Props> = ({
                     disabled={busy || !replyText.trim() || isOwnedByOther}
                     onClick={handleSendReply}
                   >
-                    {isOwnedByOther
-                      ? `Send Blocked (Owned by ${ownerProfile?.name.split(" ")[0]})`
-                      : "Send Reply"}
+                    {isOwnedByOther ? "Send blocked" : "Send Reply"}
                   </button>
 
                   {isOwnedByOther && (
@@ -960,7 +929,7 @@ export const HandoffView: React.FC<Props> = ({
                       disabled={busy || !replyText.trim()}
                       onClick={handleSendReply}
                     >
-                      Test Server 409 Block
+                      Check server block
                     </button>
                   )}
 
@@ -970,16 +939,49 @@ export const HandoffView: React.FC<Props> = ({
                     disabled={busy || !replyText.trim()}
                     onClick={() => void handleSaveDraft()}
                   >
-                    Save Draft
+                    Save draft
                   </button>
                 </div>
               </div>
+
+              <details className="hf-notes" key={"notes-" + selected.threadId}>
+                <summary>
+                  Team notes ({selected.notes.length}) <span>Private to this team</span>
+                </summary>
+                {selected.notes.map((n) => (
+                  <div key={n.noteId} className="note-card">
+                    <div className="note-meta">
+                      <span>
+                        {n.authorName}
+                        {n.source === "converted_draft" ? " · Converted from offline draft" : ""}
+                      </span>
+                      <span>{formatShortTime(n.createdAt)}</span>
+                    </div>
+                    <p className="note-body">{n.body}</p>
+                  </div>
+                ))}
+
+                <form onSubmit={handleAddNote} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <input
+                    type="text"
+                    className="text-input"
+                    style={{ flex: "1 1 220px" }}
+                    placeholder={`Add internal note as ${state.operators[activeOperator].name}…`}
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-sm" disabled={busy || !noteText.trim()}>
+                    Add Note
+                  </button>
+                </form>
+              </details>
 
               <details className="disclosure">
                 <summary>
                   <span className="disclosure-label">Access, attachment ACLs &amp; audit trail</span>
                   <span className="brand-sub">
-                    Revocation test · Private mailbox boundary · {selected.auditTrail.length} events
+                    Claim v{selected.share.claimVersion} · Split r{selected.splitRevision} ·{" "}
+                    {selected.auditTrail.length} events
                   </span>
                 </summary>
                 <div className="disclosure-body">
@@ -1070,6 +1072,6 @@ export const HandoffView: React.FC<Props> = ({
           )}
         </section>
       </div>
-    </>
+    </div>
   );
 };

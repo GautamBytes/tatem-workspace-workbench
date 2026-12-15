@@ -28,25 +28,25 @@ All three demos share one SQLite WAL database, a **`Cmd+K` command palette**, ke
 
 ### 1. Shared Handoffs *(Lead Demo — Guest Reservation Coordination)*
 Coordinates two operators (**Maya** and **Devon**) on a shared guest inquiry (**Reservation #WDR-4092 · Big Sur Ridge**) without forwarding chains or double-replying:
-- Click **Simulate Offline Claim Conflict** (or switch to **Devon → Offline → Draft**, then **Maya → Claim Reply**, then reconnect **Devon**).
+- Click **Simulate offline conflict** (or switch to **Devon → Offline → Draft**, then **Maya → Claim Reply**, then reconnect **Devon**).
 - **Atomic ownership CAS:** Concurrent claims use SQLite `BEGIN IMMEDIATE` compare-and-swap on `claimVersion`, rejecting stale claims with `409 OWNERSHIP_CONFLICT`.
-- **Surviving draft & clean resolution:** When Devon reconnects, their offline draft survives, the thread shows **Owned by Maya**, **Send** is blocked (`409`), and Devon can **Convert Draft to Internal Note** or **Take Over Ownership**.
+- **Surviving draft & clean resolution:** When Devon reconnects, their offline draft survives, the thread shows **Owned by Maya**, **Send** is blocked (`409`), and Devon can **Convert to internal note** or **Take Over Ownership**.
 - **Server-enforced revocation & attachment ACLs:** Expand **Access, attachment ACLs & audit trail** to revoke Devon’s access (`403 ACCESS_REVOKED` on thread + shared itinerary PDF) and verify Devon can never fetch Maya’s private mailbox attachment (`403 ATTACHMENT_FORBIDDEN`).
 
 ![Shared Handoffs — offline claim conflict and owner badges](docs/screenshots/1-shared-handoffs-conflict.png)
 
 ### 2. Reliable Outbox *(Systems Demo — Durable Send Later & Crash Recovery)*
 Connects Tatem’s `Send Later` plans to a durable local SQLite queue with stable `Message-ID`s, idempotency keys, and monotonic `draftVersion`s:
-- **Drop Connection After Provider Accepts:** Mock provider accepts and persists 1 copy, then drops before ACK (`Checking delivery`). Click **Simulate App Restart & Reconcile** to query provider Sent history by `Message-ID` and reconcile cleanly to **Sent** with **1 single delivered copy (0 duplicates)**.
+- **Drop after acceptance:** Mock provider accepts and persists 1 copy, then drops before ACK (`Checking delivery`). Click **Restart & reconcile** to query provider Sent history by `Message-ID` and reconcile cleanly to **Sent** with **1 single delivered copy (0 duplicates)**.
 - **Uncertain Timeout:** Refuses blind auto-resend and holds safely in **Needs review** until explicit confirmation (**Confirm Safe Idempotent Retry**).
 - **Second-Device Edit:** Edit the scheduled draft from **Device 2 (`iPhone 16 Pro`)** (`v1 → v2`) and test a stale `v1` send (`409 STALE_DRAFT_VERSION`).
 
 ![Reliable Outbox — reconciled single delivered copy and event log](docs/screenshots/2-reliable-outbox-reconcile.png)
 
-### 3. Inbox Rules with Preview *(Product Intelligence Demo — Local `<50ms` Split Routing)*
-Compiles plain-English rules locally into a transparent, deterministic predicate AST with sub-50ms dry-run previews:
+### 3. Inbox Rules with Preview *(Local split routing)*
+Compiles plain-English rules locally into a transparent, deterministic predicate AST with dry-run previews scoped to the active operator:
 - Starts on *"Put receipts and invoices in Finance"*, immediately catching **Invoice #8841 OVERDUE — Action required** before anything moves.
-- Click **+ Keep overdue invoices in Important** (or edit freely) to verify **Exception beats Route** in `<5ms` local eval time: 3 routine receipts move to `Finance` while the urgent invoice stays pinned in `Important`.
-- Click **Apply Rule** and press **`Z`** (or **Undo Last Rule**) to atomically restore previous splits across SQLite revisions.
+- Click **Keep overdue invoices in Important** (or edit freely) to verify **Exception beats Route**: 3 routine receipts move to `Finance` while the urgent invoice stays pinned in `Important`.
+- Click **Apply rule** and press **`Z`** (or **Undo last rule**) to atomically restore previous splits across SQLite revisions.
 
 ![Inbox Rules with Preview — overdue invoice protected in Important](docs/screenshots/3-inbox-rules-preview.png)

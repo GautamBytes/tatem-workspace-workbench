@@ -1,18 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type {
-  OperatorId,
-  SplitId,
-  WorkspaceStateResponse,
-  WorkspaceView
-} from "../shared/types.js";
-import {
-  ApiError,
-  claimThread,
-  fetchWorkspaceState,
-  resetWorkspace,
-  saveDraft,
-  undoRuleApi
-} from "./api.js";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { OperatorId, SplitId, WorkspaceStateResponse, WorkspaceView } from "../shared/types.js";
+import { ApiError, claimThread, fetchWorkspaceState, resetWorkspace, saveDraft, undoRuleApi } from "./api.js";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette.js";
 import { HandoffView } from "./components/HandoffView.js";
 import { OutboxView } from "./components/OutboxView.js";
@@ -38,6 +26,8 @@ import {
 export const App: React.FC = () => {
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const [activeOperator, setActiveOperatorState] = useState<OperatorId>(() => getSavedOperator());
+  const [resetId, setResetId] = useState(0);
+  const requestId = useRef(0);
   const [activeView, setActiveView] = useState<WorkspaceView>("handoffs");
   const [activeSplit, setActiveSplit] = useState<SplitId>("important");
   const [selectedThreadId, setSelectedThreadId] = useState<string>("thr_wdr_4092");
@@ -52,9 +42,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<WorkspaceStateResponse | null>(() =>
     loadCachedWorkspaceState(DEFAULT_WORKSPACE_ID, getOrCreateDeviceId(), getSavedOperator())
   );
-  const [banner, setBanner] = useState<{ tone: "green" | "amber" | "danger"; text: string } | null>(
-    null
-  );
+  const [banner, setBanner] = useState<{ tone: "green" | "amber" | "danger"; text: string } | null>(null);
 
   const setActiveOperator = useCallback((next: OperatorId | ((prev: OperatorId) => OperatorId)) => {
     setActiveOperatorState((prev) => {
@@ -119,14 +107,7 @@ export const App: React.FC = () => {
 
   const handleAcknowledgeDraft = useCallback(
     (threadId: string, operatorId: OperatorId, ackedSeq: number, serverDraftRevision: number) => {
-      acknowledgeLocalDraft(
-        workspaceId,
-        deviceId,
-        operatorId,
-        threadId,
-        ackedSeq,
-        serverDraftRevision
-      );
+      acknowledgeLocalDraft(workspaceId, deviceId, operatorId, threadId, ackedSeq, serverDraftRevision);
       refreshLocalDrafts(workspaceId);
     },
     [deviceId, refreshLocalDrafts, workspaceId]
@@ -139,14 +120,7 @@ export const App: React.FC = () => {
       serverDraft: ConflictServerDraft | null,
       currentServerRevision?: number | null
     ) => {
-      markLocalDraftConflict(
-        workspaceId,
-        deviceId,
-        operatorId,
-        threadId,
-        serverDraft,
-        currentServerRevision
-      );
+      markLocalDraftConflict(workspaceId, deviceId, operatorId, threadId, serverDraft, currentServerRevision);
       refreshLocalDrafts(workspaceId);
     },
     [deviceId, refreshLocalDrafts, workspaceId]
@@ -170,8 +144,10 @@ export const App: React.FC = () => {
 
   const loadState = useCallback(
     async (op: OperatorId): Promise<WorkspaceStateResponse | null> => {
+      const token = ++requestId.current;
       try {
         const data = await fetchWorkspaceState(op);
+        if (token !== requestId.current) return null;
         setWorkspaceId(data.workspaceId);
         setState(data);
         setApiUnreachable(false);
@@ -179,12 +155,11 @@ export const App: React.FC = () => {
         reconcileSyncedDraftsWithServer(data);
         return data;
       } catch {
+        if (token !== requestId.current) return null;
         setApiUnreachable(true);
         setOfflineMode(true);
         const cached = loadCachedWorkspaceState(workspaceId, deviceId, op);
-        if (cached) {
-          setState(cached);
-        }
+        setState(cached);
         refreshLocalDrafts(workspaceId);
         setBanner({
           tone: "amber",
@@ -206,13 +181,14 @@ export const App: React.FC = () => {
 
   const handleStateUpdate = useCallback(
     (next: WorkspaceStateResponse) => {
+      if (next.activeOperator !== activeOperator) { void loadState(activeOperator); return; }
       setState(next);
       setWorkspaceId(next.workspaceId);
       setApiUnreachable(false);
-      saveCachedWorkspaceState(next.workspaceId, deviceId, activeOperator, next);
+      saveCachedWorkspaceState(next.workspaceId, deviceId, next.activeOperator, next);
       reconcileSyncedDraftsWithServer(next);
     },
-    [activeOperator, deviceId, reconcileSyncedDraftsWithServer]
+    [activeOperator, deviceId, reconcileSyncedDraftsWithServer, loadState]
   );
 
   /**
@@ -262,7 +238,7 @@ export const App: React.FC = () => {
             const currentServerRev =
               typeof err.details.currentDraftRevision === "number"
                 ? err.details.currentDraftRevision
-                : serverDraft?.draftRevision ?? null;
+                : (serverDraft?.draftRevision ?? null);
             markLocalDraftConflict(
               freshState.workspaceId,
               deviceId,
@@ -313,15 +289,22 @@ export const App: React.FC = () => {
 
   const handleReset = async () => {
     try {
-      const res = await resetWorkspace(activeOperator);
+      ++requestId.current;
+      const res = await resetWorkspace("maya");
+      saveActiveOperator("maya");
+      setActiveOperatorState("maya");
+      setActiveView("handoffs");
+      setResetId((n) => n + 1);
+      window.scrollTo(0, 0);
       clearAllLocalDrafts(workspaceId, deviceId);
       setLocalDrafts({});
       setOfflineMode(false);
       setApiUnreachable(false);
       setActiveSplit("important");
       setSelectedThreadId("thr_wdr_4092");
-      handleStateUpdate(res.state);
-      setBanner({ tone: "green", text: res.message });
+      setState(res.state);
+      saveCachedWorkspaceState(res.state.workspaceId,deviceId,"maya",res.state);
+      setBanner(null);
     } catch (err) {
       setBanner({ tone: "danger", text: err instanceof Error ? err.message : "Reset failed" });
     }
@@ -330,6 +313,7 @@ export const App: React.FC = () => {
   const switchView = (next: WorkspaceView) => {
     setBanner(null);
     setActiveView(next);
+    window.scrollTo(0, 0);
   };
 
   useEffect(() => {
@@ -340,6 +324,7 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.repeat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (paletteOpen) return;
@@ -361,7 +346,7 @@ export const App: React.FC = () => {
               setBanner({ tone: "danger", text: err instanceof Error ? err.message : "Claim failed" });
             });
         }
-      } else if (e.key.toLowerCase() === "z" && state?.canUndoRule) {
+      } else if (e.key.toLowerCase() === "z" && !offlineMode && !apiUnreachable && state?.canUndoRule) {
         void undoRuleApi(activeOperator)
           .then((res) => {
             handleStateUpdate(res.state);
@@ -372,7 +357,16 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeOperator, activeView, handleStateUpdate, offlineMode, paletteOpen, selectedThreadId, state]);
+  }, [
+    activeOperator,
+    activeView,
+    apiUnreachable,
+    handleStateUpdate,
+    offlineMode,
+    paletteOpen,
+    selectedThreadId,
+    state
+  ]);
 
   const paletteCommands: PaletteCommand[] = [
     {
@@ -446,16 +440,21 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand-wrap">
-            <div className="brand-mark">t</div>
-            <div>
-              <div className="brand-name">Tatem Workspace Workbench</div>
-              <div className="brand-sub">
-                Independent local prototype · SQLite WAL v{state?.schemaVersion ?? 3} · Device{" "}
-                <span className="mono">{deviceId}</span>
-              </div>
-            </div>
+            <svg
+              viewBox="0 0 28 28"
+              width="27"
+              height="27"
+              stroke="currentColor"
+              strokeWidth="3.3"
+              aria-hidden="true"
+            >
+              {[0, 30, 60, 90, 120, 150].map((angle) => (
+                <path key={angle} transform={`rotate(${angle} 14 14)`} d="M14 1v26" />
+              ))}
+            </svg>
+            <div className="brand-name">tatem</div>
+            <span className="brand-sub">Local workspace</span>
           </div>
-
           <div className="topbar-controls">
             <div className="seg-control" role="group" aria-label="Active operator">
               <button
@@ -497,7 +496,7 @@ export const App: React.FC = () => {
             </button>
 
             <button type="button" className="btn btn-quiet btn-sm" onClick={() => void handleReset()}>
-              Reset Demo
+              Reset demo
             </button>
           </div>
         </div>
@@ -509,16 +508,20 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`tab-btn ${activeView === "handoffs" ? "active" : ""}`}
+              data-testid="tab-handoffs"
+              aria-current={activeView === "handoffs" ? "page" : undefined}
               onClick={() => switchView("handoffs")}
             >
-              1. Shared Handoffs
+              Handoffs
             </button>
             <button
               type="button"
               className={`tab-btn ${activeView === "outbox" ? "active" : ""}`}
+              data-testid="tab-outbox"
+              aria-current={activeView === "outbox" ? "page" : undefined}
               onClick={() => switchView("outbox")}
             >
-              2. Reliable Outbox
+              Outbox
               {state && state.stats.pendingOutboxCount > 0 && (
                 <span className="pill">{state.stats.pendingOutboxCount}</span>
               )}
@@ -526,9 +529,11 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`tab-btn ${activeView === "rules" ? "active" : ""}`}
+              data-testid="tab-rules"
+              aria-current={activeView === "rules" ? "page" : undefined}
               onClick={() => switchView("rules")}
             >
-              3. Inbox Rules with Preview
+              Rules
             </button>
           </div>
 
@@ -540,7 +545,7 @@ export const App: React.FC = () => {
         </div>
       </nav>
 
-      <main className="workspace-body">
+      <main className="workspace-body" key={resetId}>
         {banner && (
           <div className={`banner ${banner.tone}`} role="status">
             <span>{banner.text}</span>
@@ -589,13 +594,12 @@ export const App: React.FC = () => {
             onBanner={setBanner}
           />
         )}
+        <small className="brand-sub">
+          Independent prototype · Local drafts, synthetic guests and a simulated email provider
+        </small>
       </main>
 
-      <CommandPalette
-        open={paletteOpen}
-        commands={paletteCommands}
-        onClose={() => setPaletteOpen(false)}
-      />
+      <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 };

@@ -319,6 +319,36 @@ describe("Tatem Workspace Workbench — Integration, Concurrency, ACL & Bug Regr
     expect(v2Send.data.state.providerSentLog[0].body).toBe(updatedBody);
   });
 
+  it("refuses to infer a default finance rule for unsupported requests", () => {
+    const dbPath = makeTempDb();
+    const store = new WorkbenchStore(dbPath);
+    cleanupList.push(() => { store.close(); cleanupDb(dbPath); });
+    expect(() => store.previewInboxRule("Send conference invites to Team")).toThrow();
+    expect(() => store.previewInboxRule("Move receipts to nowhere")).toThrow();
+    expect(() => store.previewInboxRule("Do not move invoices to Finance")).toThrow();
+    expect(() => store.previewInboxRule("Move receipts to Finance except")).toThrow();
+    expect(store.previewInboxRule("Put receipts in Finance").ast.matchPredicates[0].terms).toEqual(["receipt"]);
+  });
+
+  it("limits rule preview and undo to threads visible to the active operator", async () => {
+    const dbPath = makeTempDb();
+    const store = new WorkbenchStore(dbPath);
+    const srv = await startTestServer(store);
+    cleanupList.push(async () => { await srv.close(); store.close(); cleanupDb(dbPath); });
+    const rule = "Put receipts and invoices in Finance";
+    const visible = new Set(store.getWorkspaceState("devon").threads.map(thread => thread.threadId));
+    const res = await apiJson(srv.baseUrl, "/api/rules/preview", "devon", {
+      method: "POST", body: JSON.stringify({plainEnglish:rule})
+    });
+    for(const row of res.data.preview.movedThreads) expect(visible.has(row.threadId)).toBe(true);
+    const preview = store.previewInboxRule(rule);
+    store.applyInboxRule(rule, preview.planHash);
+    expect(store.getWorkspaceState("devon").canUndoRule).toBe(false);
+    const undo = await apiJson(srv.baseUrl, "/api/rules/undo", "devon", {method:"POST"});
+    expect(undo.status).toBe(403);
+    expect(store.getWorkspaceState("maya").canUndoRule).toBe(true);
+  });
+
   it("7. Inbox Rules with Preview: broad receipts/invoices rule surfaces urgent overdue invoice warning BEFORE moving", () => {
     const dbPath = makeTempDb();
     const store = new WorkbenchStore(dbPath);
@@ -360,7 +390,8 @@ describe("Tatem Workspace Workbench — Integration, Concurrency, ACL & Bug Regr
       method: "POST",
       body: JSON.stringify({
         plainEnglish: "Put receipts in Finance, but keep overdue invoices in Important",
-        expectedPlanHash: broadPlanHash
+        expectedPlanHash: broadPlanHash,
+        ast: broadPreview.data.preview.ast
       })
     });
     expect(staleRuleApply.status).toBe(409);

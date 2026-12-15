@@ -1,3 +1,4 @@
+import { UnsupportedRule } from "./rulesEngine.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +19,10 @@ function parseSplit(raw: unknown): SplitId {
 }
 
 function handleError(res: express.Response, err: unknown): void {
+  if (err instanceof UnsupportedRule) {
+    res.status(422).json({error: err.message, code:"UNSUPPORTED_RULE"});
+    return;
+  }
   if (err instanceof HttpError) {
     res.status(err.status).json({
       error: err.message,
@@ -331,7 +336,7 @@ export function createApp(store: WorkbenchStore, staticClientDir?: string): expr
     try {
       const plainEnglish = String(req.body?.plainEnglish ?? "");
       const customAst = req.body?.ast as CompiledRuleAst | undefined;
-      const preview = store.previewInboxRule(plainEnglish, customAst);
+      const preview = store.previewInboxRule(plainEnglish, customAst, parseOperator(req));
       res.json({ preview });
     } catch (err) {
       handleError(res, err);
@@ -345,7 +350,7 @@ export function createApp(store: WorkbenchStore, staticClientDir?: string): expr
       const expectedPlanHash =
         typeof req.body?.expectedPlanHash === "string" ? req.body.expectedPlanHash : undefined;
       const customAst = req.body?.ast as CompiledRuleAst | undefined;
-      const result = store.applyInboxRule(plainEnglish, expectedPlanHash, customAst);
+      const result = store.applyInboxRule(plainEnglish, expectedPlanHash, customAst, actor);
       res.json({
         message: `Applied rule v${result.rule.revision}: moved ${result.rule.movedCount} thread(s), protected ${result.rule.protectedCount}.`,
         ...result,
@@ -359,7 +364,7 @@ export function createApp(store: WorkbenchStore, staticClientDir?: string): expr
   app.post("/api/rules/undo", (req, res) => {
     try {
       const actor = parseOperator(req);
-      const result = store.undoLastInboxRule();
+      const result = store.undoLastInboxRule(actor);
       res.json({
         ...result,
         state: store.getWorkspaceState(actor)

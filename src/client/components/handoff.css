@@ -1,0 +1,234 @@
+.handoff .view-header {
+  align-items: center;
+  margin-bottom: 16px;
+}
+.handoff .inbox-grid {
+  gap: 0;
+  grid-template-columns: 160px 290px minmax(0, 1fr);
+  align-items: stretch;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 4px 20px #18375308;
+}
+.handoff .inbox-grid > .panel {
+  border: none;
+  border-radius: 0;
+  padding: 16px 20px;
+}
+.handoff .inbox-grid > .panel + .panel {
+  border-left: 1px solid var(--border-hairline);
+}
+.handoff aside.panel {
+  background: var(--bg-rail);
+}
+.handoff aside .panel-subtle {
+  border: none;
+  background: transparent;
+}
+.handoff .split-btn.active,
+.handoff .thread-row.selected {
+  background: var(--blue-bg);
+  border-color: transparent;
+  color: var(--blue-ink);
+  box-shadow: none;
+}
+.handoff .thread-row {
+  border: 1px solid transparent;
+  border-radius: 11px;
+  gap: 4px;
+  padding: 11px;
+}
+.handoff .row-head {
+  align-items: center;
+  width: 100%;
+}
+.handoff .row-sender {
+  font-size: 14px;
+}
+.handoff .row-subject {
+  font-size: 13px;
+}
+.handoff h2.view-title {
+  font: 600 18px/1.24 var(--font-sans);
+  letter-spacing: -0.5px;
+}
+.hf-context,
+.hf-block,
+.hf-options,
+.hf-saved > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.hf-context {
+  margin-bottom: 6px;
+}
+.hf-guest {
+  margin-bottom: 12px;
+}
+.hf-guest summary {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+}
+.hf-avatar {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blue-ink);
+  background: var(--blue-bg);
+  border-radius: 50%;
+  aspect-ratio: 1;
+}
+.hf-guest summary b {
+  display: block;
+  margin-bottom: 2px;
+}
+.hf-guest summary > span:nth-child(2) > span {
+  color: var(--ink-secondary);
+}
+.hf-guest summary > span:last-child {
+  font-size: 12px;
+  color: var(--blue-ink);
+}
+.hf-guest .msg-card {
+  margin-top: 12px;
+}
+.hf-block,
+.hf-saved {
+  justify-content: space-between;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  padding: 12px 14px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.hf-block strong,
+.hf-saved strong {
+  font-size: 15px;
+}
+.hf-saved {
+  background: var(--green-bg);
+  color: var(--green-ink);
+}
+.hf-saved > div {
+  justify-content: space-between;
+}
+.hf-saved p {
+  margin: 5px 0;
+  color: var(--ink-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.handoff .hf-compose {
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.hf-compose .section-label {
+  font: 600 13px var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-secondary);
+}
+.hf-compose .textarea {
+  min-height: 76px;
+  font-size: 14px;
+  display: block;
+  padding: 9px 12px;
+}
+.hf-compose .actions-row {
+  margin-top: 8px;
+}
+.hf-notes {
+  font-size: 13px;
+}
+.hf-notes summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 500;
+}
+.hf-notes summary span {
+  margin-left: 10px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.handoff .disclosure {
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hf-saved,
+  .hf-block {
+    animation: hf-in 0.22s ease-out;
+  }
+  @keyframes hf-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(4px);
+    }
+  }
+}
+@media (max-width: 1080px) {
+  .handoff .inbox-grid {
+    grid-template-columns: 255px minmax(0, 1fr);
+  }
+  .handoff .inbox-grid aside {
+    grid-column: 1/-1;
+  }
+  .handoff aside > .section-label,
+  .handoff aside .panel-subtle {
+    display: none;
+  }
+  .handoff .split-nav {
+    flex-direction: row;
+  }
+  .handoff .split-btn {
+    width: auto;
+  }
+}
+@media (max-width: 820px) {
+  .handoff .inbox-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .handoff .inbox-grid > .panel + .panel {
+    border: 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .handoff .thread-list {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .handoff .thread-row {
+    min-width: min(250px, 93%);
+    flex-shrink: 0;
+  }
+  .handoff .row-snippet {
+    display: none;
+  }
+  .handoff .inbox-grid > .panel {
+    padding: 12px;
+  }
+  .handoff .split-btn {
+    padding: 6px;
+    gap: 4px;
+  }
+  .hf-guest summary {
+    grid-template-columns: 32px 1fr;
+  }
+  .hf-guest summary > span:last-child {
+    grid-column: 2;
+  }
+  .handoff .btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

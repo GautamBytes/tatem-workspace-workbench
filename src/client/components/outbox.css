@@ -1,0 +1,237 @@
+.out-view {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.out-view .view-header {
+  margin-bottom: 2px;
+}
+.out-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 29%) minmax(0, 1fr);
+  gap: 15px;
+}
+.out-view .out-queue {
+  padding: 16px 10px;
+}
+.out-queue > .section-label {
+  margin: 0 9px 10px;
+}
+.out-item {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  padding: 14px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.out-item:hover {
+  background: var(--bg-hover);
+}
+.out-item[aria-pressed="true"] {
+  background: var(--blue-bg);
+  border-color: var(--blue-border);
+}
+.out-item strong {
+  color: var(--ink-primary);
+  font-size: 14px;
+}
+.out-view small {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+.out-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.out-receipt h2 {
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: -0.45px;
+  margin: 0;
+}
+.out-receipt .section-label {
+  margin-bottom: 5px;
+}
+#out-timeline {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+}
+#out-timeline li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+#out-timeline li:not(:first-child):before {
+  content: "";
+  position: absolute;
+  right: calc(50% + 22px);
+  top: 15px;
+  height: 2px;
+  width: calc(100% - 44px);
+  background: var(--border-hairline);
+}
+#out-timeline span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  width: 32px;
+  height: 32px;
+  font-size: 15px;
+}
+#out-timeline .done:before {
+  background: var(--green-border) !important;
+}
+#out-timeline .done span {
+  background: var(--green-bg);
+  color: var(--green-ink);
+  border: 1px solid var(--green-border);
+}
+#out-timeline .warning span {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border: 1px solid var(--amber-border);
+}
+.out-result {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  background: var(--bg-subtle);
+  padding: 17px 20px;
+  border-radius: 12px;
+  gap: 18px;
+}
+.out-result[data-state="sent"] {
+  background: var(--green-bg);
+  color: var(--green-ink);
+}
+.out-result[data-state="waiting"] {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+}
+.out-result div:last-child {
+  text-align: center;
+  padding-left: 20px;
+  border-left: 1px solid currentColor;
+}
+.out-result b {
+  display: block;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -1px;
+}
+.out-result h3 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+.out-result p {
+  margin: 4px 0 0;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.out-commands {
+  margin-top: 17px;
+  justify-content: flex-start;
+  min-height: 36px;
+  font-size: 13px;
+}
+.out-view .disclosure {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.out-view .disclosure summary {
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #out-timeline .done span,
+  #out-timeline .warning span {
+    animation: out-show 0.25s ease-out;
+  }
+  .out-result {
+    transition: background 0.24s ease;
+  }
+}
+@keyframes out-show {
+  from {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+@media (max-width: 930px) {
+  .out-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .out-queue {
+    display: flex;
+    overflow: auto;
+    gap: 8px;
+  }
+  .out-queue > .section-label {
+    display: none;
+  }
+  .out-item {
+    min-width: 240px;
+    max-width: 330px;
+  }
+  .out-item > span:nth-child(2) {
+    display: none;
+  }
+  .out-view .out-queue {
+    padding: 6px;
+  }
+  .out-item {
+    padding: 8px;
+  }
+}
+@media (max-width: 580px) {
+  .out-result {
+    grid-template-columns: 1fr;
+    padding: 14px;
+    gap: 12px;
+  }
+  .out-result div:last-child {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    border: none;
+  }
+  .out-result b {
+    font-size: 21px;
+  }
+  #out-timeline li {
+    font-size: 11px;
+  }
+  #out-timeline {
+    gap: 5px;
+    margin: 16px 0;
+  }
+  .out-receipt h2 {
+    font-size: 16px;
+  }
+  .out-view .out-receipt {
+    padding: 12px;
+  }
+}

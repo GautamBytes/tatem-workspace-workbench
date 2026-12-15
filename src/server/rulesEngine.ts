@@ -38,6 +38,8 @@ function capitalizeSplit(split: SplitId): string {
  * Compiles plain-English split-inbox instructions into a transparent, deterministic local AST.
  * Runs 100% locally in <5ms with zero remote LLM calls or server-side email storage.
  */
+export class UnsupportedRule extends Error {}
+
 export function compilePlainEnglishRule(plainEnglish: string): CompiledRuleAst {
   const trimmed = plainEnglish.trim();
 
@@ -62,9 +64,15 @@ export function compilePlainEnglishRule(plainEnglish: string): CompiledRuleAst {
     if (m[1]) matchTerms.push(m[1]);
   }
 
-  if (matchTerms.length === 0) {
-    matchTerms.push("receipt", "invoice", "billing statement");
-  } else if (matchTerms.includes("receipt") && !matchTerms.includes("invoice") && targetSplit === "finance") {
+  const destinations = new Set(routeLower.match(/\b(?:finance|team|important)\b/g));
+  if (!uniqueTerms(matchTerms).length || destinations.size !== 1 ||
+      /\b(?:never|not|don['’]t|exclude)\b/.test(routeLower)) {
+    throw new UnsupportedRule('Choose a destination (Finance, Team or Important) and a category like receipts, or put a search phrase in quotes.');
+  }
+  if (exceptionSplit.length > 1 && (!exceptionClause || exceptionSplit.length > 2)) {
+    throw new UnsupportedRule("Specify one exception, such as ‘but keep overdue invoices in Important’.");
+  }
+  if (matchTerms.includes("receipt") && /\binvoices?\b/i.test(exceptionClause) && !matchTerms.includes("invoice")) {
     matchTerms.push("invoice", "billing statement");
   }
 
@@ -113,6 +121,10 @@ export function compilePlainEnglishRule(plainEnglish: string): CompiledRuleAst {
         .filter((w) => w.length > 3 && !stop.has(w));
       exceptionTerms.push(...words.slice(0, 4));
     }
+  }
+
+  if (exceptionClause && !uniqueTerms(exceptionTerms).length) {
+    throw new UnsupportedRule("Specify which messages to keep, for example overdue invoices.");
   }
 
   const exceptionPredicates: RulePredicate[] =
