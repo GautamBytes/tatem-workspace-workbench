@@ -1,5 +1,7 @@
 # Tatem Workspace Workbench
 
+[Watch the 2:47 demo](https://drive.google.com/file/d/1e5_V20SZIx8LPu-nGR348KNvqbVtLVWu/view)
+
 An **independent Tatem-inspired prototype** extending Tatem’s published direction—a fast, keyboard-first, local-SQLite split inbox evolving into a collaborative workspace—framed around real guest-reservation and startup operations scenarios relevant to Tatem’s team today.
 
 Everything runs strictly locally on **Node.js 22+** using `node:sqlite` (WAL mode + `BEGIN IMMEDIATE` atomic transactions) and locally bundled fonts (**Inter** and **JetBrains Mono**, SIL OFL licenses in [docs/licenses/](docs/licenses/)). **All conversations, reservations, operators, attachments, and mail provider events are synthetic demo data**—nothing calls live Gmail/Outlook/Tatem/Wander APIs or sends real emails.
@@ -13,7 +15,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:4185` (or configure `PORT` / `TATEM_WORKBENCH_DB`). Click **Reset Demo** in the top bar at any time to restore the initial synthetic state. For a repeatable 75–90 second local screen recording script, see [docs/demo-recording-runbook.md](docs/demo-recording-runbook.md).
+Open `http://127.0.0.1:4185` (or configure `PORT` / `TATEM_WORKBENCH_DB`). Click **Reset Demo** in the top bar at any time to restore the initial synthetic state. See [local verification steps](docs/local-verification.md).
 
 To run TypeScript typechecking and all **19** integration, concurrency, migration, and ACL tests:
 
